@@ -57,12 +57,33 @@ const ChatPanel: React.FC = () => {
     let cleanContent = content;
     
     // Remove markdown code blocks containing JSON actions
-    cleanContent = cleanContent.replace(/```json\s*\{[^`]*"action"[^`]*\}\s*```/gs, '');
-    cleanContent = cleanContent.replace(/```\s*\{[^`]*"action"[^`]*\}\s*```/gs, '');
-    
-    // Remove inline JSON action blocks (handles nested braces)
-    cleanContent = cleanContent.replace(/\{"action"\s*:\s*"[^"]+"\s*,\s*"[^}]+\}/g, '');
-    cleanContent = cleanContent.replace(/\{"action"\s*:\s*"[^"]+"\s*\}/g, '');
+    cleanContent = cleanContent.replace(/```(?:json)?\s*(\{[\s\S]*?"action"[\s\S]*?\})\s*```/g, '');
+
+    // Remove inline JSON action objects (balanced braces, any formatting)
+    let out = '';
+    for (let i = 0; i < cleanContent.length; i++) {
+      if (cleanContent[i] === '{') {
+        let depth = 0, inStr = false, esc = false, end = -1;
+        for (let j = i; j < cleanContent.length; j++) {
+          const ch = cleanContent[j];
+          if (esc) { esc = false; continue; }
+          if (ch === '\\' && inStr) { esc = true; continue; }
+          if (ch === '"') { inStr = !inStr; continue; }
+          if (inStr) continue;
+          if (ch === '{') depth++;
+          if (ch === '}' && --depth === 0) { end = j; break; }
+        }
+        if (end > 0) {
+          const candidate = cleanContent.slice(i, end + 1);
+          try {
+            const parsed = JSON.parse(candidate);
+            if (parsed && typeof parsed.action === 'string') { i = end; continue; }
+          } catch { /* not JSON, keep it */ }
+        }
+      }
+      out += cleanContent[i];
+    }
+    cleanContent = out;
     
     // Clean up extra whitespace and newlines left behind
     cleanContent = cleanContent.replace(/\n{3,}/g, '\n\n');

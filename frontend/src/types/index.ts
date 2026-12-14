@@ -87,14 +87,20 @@ export interface ChatMessage {
 }
 
 export interface Settings {
+  /** Never sent by the server; set it only to change the key. */
   openai_api_key: string;
+  /** "true" when a key is stored on the server. */
+  openai_api_key_set?: string;
   ai_provider: string;
   ai_model: string;
+  /** OpenAI-compatible server address, e.g. http://192.168.1.160:30560/v1 */
+  ai_base_url: string;
   default_work_week: string;
   default_vacation_days: string;
   default_optimization_strategy: string;
   work_city: string;
   calendarific_api_key: string;
+  calendarific_api_key_set?: string;
 }
 
 export interface OptimizationStrategy {

@@ -64,13 +64,13 @@ type ChatMessage struct {
 
 // VacationBlock represents a block of consecutive vacation days
 type VacationBlock struct {
-	StartDate       string   `json:"start_date"`
-	EndDate         string   `json:"end_date"`
-	TotalDays       int      `json:"total_days"`
-	VacationDaysUsed int     `json:"vacation_days_used"`
-	Dates           []string `json:"dates"`
-	Holidays        []string `json:"holidays"`
-	Weekends        []string `json:"weekends"`
+	StartDate        string   `json:"start_date"`
+	EndDate          string   `json:"end_date"`
+	TotalDays        int      `json:"total_days"`
+	VacationDaysUsed int      `json:"vacation_days_used"`
+	Dates            []string `json:"dates"`
+	Holidays         []string `json:"holidays"`
+	Weekends         []string `json:"weekends"`
 }
 
 // CalendarDay represents a single day in the calendar
@@ -88,24 +88,24 @@ type CalendarDay struct {
 
 // CalendarResponse represents the full calendar data for a year
 type CalendarResponse struct {
-	Year             int             `json:"year"`
-	Config           YearConfig      `json:"config"`
-	Days             []CalendarDay   `json:"days"`
-	Holidays         []Holiday       `json:"holidays"`
-	VacationBlocks   []VacationBlock `json:"vacation_blocks"`
-	ManualVacations  []VacationDay   `json:"manual_vacations"`
+	Year             int               `json:"year"`
+	Config           YearConfig        `json:"config"`
+	Days             []CalendarDay     `json:"days"`
+	Holidays         []Holiday         `json:"holidays"`
+	VacationBlocks   []VacationBlock   `json:"vacation_blocks"`
+	ManualVacations  []VacationDay     `json:"manual_vacations"`
 	OptimalVacations []OptimalVacation `json:"optimal_vacations"`
-	Summary          CalendarSummary `json:"summary"`
+	Summary          CalendarSummary   `json:"summary"`
 }
 
 // CalendarSummary provides statistics about the calendar
 type CalendarSummary struct {
-	TotalVacationDays    int `json:"total_vacation_days"`
-	UsedVacationDays     int `json:"used_vacation_days"`
+	TotalVacationDays     int `json:"total_vacation_days"`
+	UsedVacationDays      int `json:"used_vacation_days"`
 	RemainingVacationDays int `json:"remaining_vacation_days"`
-	TotalHolidays        int `json:"total_holidays"`
-	LongestVacationBlock int `json:"longest_vacation_block"`
-	TotalDaysOff         int `json:"total_days_off"`
+	TotalHolidays         int `json:"total_holidays"`
+	LongestVacationBlock  int `json:"longest_vacation_block"`
+	TotalDaysOff          int `json:"total_days_off"`
 }
 
 // OptimizationStrategy constants

@@ -1,9 +1,11 @@
 package api
 
 import (
+	"crypto/subtle"
 	"database/sql"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
@@ -19,41 +21,70 @@ type Server struct {
 	router *gin.Engine
 }
 
+// NewServer builds the HTTP server.
+//
+// Environment:
+//   - AUTH_TOKEN: when set, every /api request (except health and version) needs
+//     "Authorization: Bearer <token>". The web app asks for it once and remembers it.
+//   - CORS_ORIGINS: comma-separated origins allowed to call the API from another site.
+//     Empty (the default) allows only the app's own origin, which is how it is served.
 func NewServer(db *sql.DB) *Server {
-	s := &Server{
-		db:     db,
-		router: gin.Default(),
+	s := &Server{db: db, router: gin.Default()}
+	s.router.SetTrustedProxies([]string{"127.0.0.1", "::1"})
+
+	if origins := strings.TrimSpace(os.Getenv("CORS_ORIGINS")); origins != "" {
+		config := cors.DefaultConfig()
+		for _, o := range strings.Split(origins, ",") {
+			if o = strings.TrimSpace(o); o != "" {
+				config.AllowOrigins = append(config.AllowOrigins, o)
+			}
+		}
+		config.AllowMethods = []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}
+		config.AllowHeaders = []string{"Origin", "Content-Type", "Authorization"}
+		s.router.Use(cors.New(config))
 	}
 
-	// Configure CORS
-	config := cors.DefaultConfig()
-	config.AllowAllOrigins = true
-	config.AllowMethods = []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"}
-	config.AllowHeaders = []string{"Origin", "Content-Type", "Authorization"}
-	s.router.Use(cors.New(config))
-
-	s.setupRoutes()
+	s.setupRoutes(strings.TrimSpace(os.Getenv("AUTH_TOKEN")))
 	return s
 }
 
-func (s *Server) setupRoutes() {
+func requireToken(token string) gin.HandlerFunc {
+	want := []byte("Bearer " + token)
+	return func(c *gin.Context) {
+		got := []byte(c.GetHeader("Authorization"))
+		if subtle.ConstantTimeCompare(got, want) != 1 {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "unauthorized", "auth_required": true})
+			return
+		}
+		c.Next()
+	}
+}
+
+func (s *Server) setupRoutes(token string) {
 	h := handlers.NewHandler(s.db)
 
-	api := s.router.Group("/api")
-	{
-		// Health check
-		api.GET("/health", func(c *gin.Context) {
-			c.JSON(http.StatusOK, gin.H{"status": "ok"})
-		})
+	public := s.router.Group("/api")
+	public.GET("/health", func(c *gin.Context) {
+		if err := s.db.Ping(); err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "error"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+	public.GET("/version", func(c *gin.Context) {
+		version := Version
+		if v := os.Getenv("APP_VERSION"); v != "" {
+			version = v
+		}
+		c.JSON(http.StatusOK, gin.H{"version": version, "auth_required": token != ""})
+	})
 
-		// Version endpoint
-		api.GET("/version", func(c *gin.Context) {
-			version := Version
-			if v := os.Getenv("APP_VERSION"); v != "" {
-				version = v
-			}
-			c.JSON(http.StatusOK, gin.H{"version": version})
-		})
+	api := s.router.Group("/api")
+	if token != "" {
+		api.Use(requireToken(token))
+	}
+	{
+		api.GET("/auth/check", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"ok": true}) })
 
 		// Calendar endpoints
 		api.GET("/calendar/:year", h.GetCalendar)
@@ -93,12 +124,16 @@ func (s *Server) setupRoutes() {
 		// AI models endpoint
 		api.GET("/models", h.GetAvailableModels)
 
-		// Work week presets
+		// Presets
 		api.GET("/presets/work-week", h.GetWorkWeekPresets)
 		api.GET("/presets/strategies", h.GetOptimizationStrategies)
 	}
 }
 
+// Handler exposes the router (used by tests).
+func (s *Server) Handler() http.Handler { return s.router }
+
 func (s *Server) Run(addr string) error {
-	return s.router.Run(addr)
+	srv := &http.Server{Addr: addr, Handler: s.router, ReadHeaderTimeout: 10 * 1e9}
+	return srv.ListenAndServe()
 }

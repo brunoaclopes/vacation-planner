@@ -2,8 +2,10 @@ package database
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -16,10 +18,13 @@ func Initialize(dbPath string) (*sql.DB, error) {
 		return nil, err
 	}
 
-	db, err := sql.Open("sqlite3", dbPath)
+	// WAL lets reads run while a write is in progress; busy_timeout waits for a lock
+	// instead of failing with "database is locked".
+	db, err := sql.Open("sqlite3", dbPath+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on&_synchronous=NORMAL")
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(4)
 
 	if err := createTables(db); err != nil {
 		return nil, err
@@ -105,7 +110,8 @@ func createTables(db *sql.DB) error {
 		('default_vacation_days', '22'),
 		('default_optimization_strategy', 'balanced'),
 		('work_city', ''),
-		('calendarific_api_key', '');
+		('calendarific_api_key', ''),
+		('ai_base_url', '');
 	`
 
 	_, err := db.Exec(schema)
@@ -113,20 +119,60 @@ func createTables(db *sql.DB) error {
 		return err
 	}
 
-	// Run migrations for existing databases
-	migrations := []string{
-		// Add reserved_days column if it doesn't exist
-		`ALTER TABLE year_config ADD COLUMN reserved_days INTEGER DEFAULT 0;`,
-		// Add optimizer_notes column if it doesn't exist
-		`ALTER TABLE year_config ADD COLUMN optimizer_notes TEXT DEFAULT '';`,
-		// Add location column to holidays if it doesn't exist
-		`ALTER TABLE holidays ADD COLUMN location TEXT DEFAULT '';`,
+	// Migrations for databases created by older versions.
+	columns := []struct{ table, column, def string }{
+		{"year_config", "reserved_days", "INTEGER DEFAULT 0"},
+		{"year_config", "optimizer_notes", "TEXT DEFAULT ''"},
+		{"holidays", "location", "TEXT DEFAULT ''"},
+	}
+	for _, col := range columns {
+		has, err := hasColumn(db, col.table, col.column)
+		if err != nil {
+			return err
+		}
+		if !has {
+			if _, err := db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", col.table, col.column, col.def)); err != nil {
+				return fmt.Errorf("migration %s.%s: %w", col.table, col.column, err)
+			}
+		}
 	}
 
-	for _, migration := range migrations {
-		// Ignore errors (column may already exist)
-		db.Exec(migration)
+	// National holidays are computed now; only municipal ones are stored. Settings that
+	// are no longer used are dropped.
+	cleanup := []string{
+		`DELETE FROM holidays WHERE type != 'municipal'`,
+		`DELETE FROM settings WHERE key IN ('backend_port', 'frontend_port')`,
+		`CREATE INDEX IF NOT EXISTS idx_chat_history_year ON chat_history(year, id)`,
+		`CREATE INDEX IF NOT EXISTS idx_optimal_vacations_year ON optimal_vacations(year)`,
 	}
-
+	for _, q := range cleanup {
+		if _, err := db.Exec(q); err != nil {
+			return fmt.Errorf("migration %q: %w", q, err)
+		}
+	}
 	return nil
+}
+
+func hasColumn(db *sql.DB, table, column string) (bool, error) {
+	rows, err := db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			cid       int
+			name, typ string
+			notnull   int
+			dflt      sql.NullString
+			pk        int
+		)
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if strings.EqualFold(name, column) {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
 }

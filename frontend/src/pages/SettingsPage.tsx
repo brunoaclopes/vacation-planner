@@ -43,6 +43,7 @@ const SettingsPage: React.FC = () => {
     openai_api_key: '',
     ai_provider: 'github',
     ai_model: 'gpt-4o-mini',
+    ai_base_url: '',
     default_work_week: JSON.stringify(['monday', 'tuesday', 'wednesday', 'thursday', 'friday']),
     default_vacation_days: '22',
     default_optimization_strategy: 'balanced',
@@ -64,17 +65,17 @@ const SettingsPage: React.FC = () => {
     loadCities();
   }, []);
 
-  useEffect(() => {
-    // Load models when API key is present
-    if (settings.openai_api_key) {
-      loadModels();
-    }
-  }, [settings.openai_api_key, settings.ai_provider]);
+  const isCompatible = settings.ai_provider === 'openai_compatible';
+  const keySaved = settings.openai_api_key_set === 'true';
 
   const loadSettings = async () => {
     try {
       const data = await api.getSettings();
-      setSettings(data);
+      setSettings(prev => ({ ...prev, ...data, openai_api_key: '', calendarific_api_key: '' }));
+      // Models come from the saved configuration on the server.
+      if (data.openai_api_key_set === 'true' || (data.ai_provider === 'openai_compatible' && data.ai_base_url)) {
+        loadModels();
+      }
     } catch (err) {
       setError('Failed to load settings');
     } finally {
@@ -98,11 +99,7 @@ const SettingsPage: React.FC = () => {
       setModels(availableModels);
     } catch (err) {
       console.error('Failed to load models:', err);
-      // Set default models if fetch fails
-      setModels([
-        { id: 'gpt-4o-mini', name: 'GPT-4o Mini', publisher: 'openai' },
-        { id: 'gpt-4o', name: 'GPT-4o', publisher: 'openai' },
-      ]);
+      setModels([]);
     } finally {
       setLoadingModels(false);
     }
@@ -114,8 +111,9 @@ const SettingsPage: React.FC = () => {
       setSaved(true);
       setError(null);
       setTimeout(() => setSaved(false), 3000);
+      await loadSettings();
     } catch (err) {
-      setError('Failed to save settings');
+      setError(err instanceof Error ? err.message : 'Failed to save settings');
     }
   };
 
@@ -176,16 +174,30 @@ const SettingsPage: React.FC = () => {
                 >
                   <MenuItem value="github">{t.settings.providerGitHub}</MenuItem>
                   <MenuItem value="openai">{t.settings.providerOpenAI}</MenuItem>
+                  <MenuItem value="openai_compatible">{t.settings.providerCompatible}</MenuItem>
                 </Select>
               </FormControl>
 
+              {isCompatible && (
+                <TextField
+                  fullWidth
+                  size="small"
+                  label={t.settings.baseUrl}
+                  value={settings.ai_base_url || ''}
+                  onChange={(e) => handleChange('ai_base_url', e.target.value)}
+                  placeholder={t.settings.baseUrlPlaceholder}
+                  helperText={t.settings.baseUrlHelp}
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+                />
+              )}
+
               <TextField
                 fullWidth
-                label={settings.ai_provider === 'github' ? t.settings.githubToken : t.settings.openaiKey}
+                label={settings.ai_provider === 'github' ? t.settings.githubToken : isCompatible ? t.settings.compatibleKey : t.settings.openaiKey}
                 type={showApiKey ? 'text' : 'password'}
                 value={settings.openai_api_key}
                 onChange={(e) => handleChange('openai_api_key', e.target.value)}
-                placeholder={settings.ai_provider === 'github' ? t.settings.githubTokenPlaceholder : t.settings.openaiKeyPlaceholder}
+                placeholder={keySaved ? '••••••••' : settings.ai_provider === 'github' ? t.settings.githubTokenPlaceholder : isCompatible ? '' : t.settings.openaiKeyPlaceholder}
                 InputProps={{
                   endAdornment: (
                     <InputAdornment position="end">
@@ -199,8 +211,12 @@ const SettingsPage: React.FC = () => {
                   ),
                 }}
                 helperText={
-                  settings.ai_provider === 'github'
+                  keySaved
+                    ? t.settings.keySaved
+                    : settings.ai_provider === 'github'
                     ? t.settings.githubTokenHelp
+                    : isCompatible
+                    ? t.settings.compatibleKeyHelp
                     : t.settings.openaiKeyHelp
                 }
                 sx={{
@@ -234,12 +250,17 @@ const SettingsPage: React.FC = () => {
                     )
                   }
                 >
+                  {settings.ai_model && !models.some((m) => m.id === settings.ai_model) && (models.length > 0 || isCompatible) && (
+                    <MenuItem value={settings.ai_model}>{settings.ai_model}</MenuItem>
+                  )}
                   {models.length > 0 ? (
                     models.map((model) => (
                       <MenuItem key={model.id} value={model.id}>
                         {model.name} ({model.publisher})
                       </MenuItem>
                     ))
+                  ) : isCompatible ? (
+                    <MenuItem disabled value="__none">{t.settings.modelsAfterSave}</MenuItem>
                   ) : (
                     <>
                       <MenuItem value="gpt-4o-mini">GPT-4o Mini (openai)</MenuItem>
@@ -344,6 +365,7 @@ const SettingsPage: React.FC = () => {
                     <MenuItem value="bridge_holidays">{t.settings.strategyBridgeHolidays}</MenuItem>
                     <MenuItem value="longest_blocks">{t.settings.strategyLongestBlocks}</MenuItem>
                     <MenuItem value="balanced">{t.settings.strategyBalanced}</MenuItem>
+                    <MenuItem value="smart">Smart (AI)</MenuItem>
                   </Select>
                 </FormControl>
               </Grid>
@@ -428,7 +450,7 @@ const SettingsPage: React.FC = () => {
                 type={showCalendarificKey ? 'text' : 'password'}
                 value={settings.calendarific_api_key || ''}
                 onChange={(e) => handleChange('calendarific_api_key', e.target.value)}
-                placeholder={t.settings.calendarificKeyPlaceholder}
+                placeholder={settings.calendarific_api_key_set === 'true' ? '••••••••' : t.settings.calendarificKeyPlaceholder}
                 size="small"
                 InputProps={{
                   endAdornment: (

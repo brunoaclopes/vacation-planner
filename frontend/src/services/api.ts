@@ -14,6 +14,49 @@ const api = axios.create({
   baseURL: '/api',
 });
 
+// Optional access token (server started with AUTH_TOKEN). Asked once, kept in this browser.
+const TOKEN_KEY = 'vacation-planner-token';
+const readToken = (): string | null => {
+  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+};
+const writeToken = (token: string) => {
+  try { localStorage.setItem(TOKEN_KEY, token); } catch { /* private mode */ }
+};
+let tokenPrompt: Promise<string | null> | null = null;
+
+api.interceptors.request.use((config) => {
+  const token = readToken();
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const config = error.config as (typeof error.config & { _authRetry?: boolean }) | undefined;
+    if (error.response?.status === 401 && error.response.data?.auth_required && config && !config._authRetry) {
+      // One prompt for all requests that failed at the same time.
+      tokenPrompt ??= Promise.resolve(window.prompt('This Vacation Planner needs an access token:')).finally(() => {
+        setTimeout(() => { tokenPrompt = null; }, 0);
+      });
+      const token = await tokenPrompt;
+      if (token) {
+        writeToken(token.trim());
+        config._authRetry = true;
+        return api(config);
+      }
+    }
+    // Show the server's message instead of "Request failed with status code 400".
+    const serverMessage = error.response?.data?.error;
+    if (typeof serverMessage === 'string' && serverMessage) {
+      error.message = serverMessage;
+    }
+    return Promise.reject(error);
+  }
+);
+
 // Calendar
 export const getCalendar = async (year: number): Promise<CalendarResponse> => {
   const response = await api.get<CalendarResponse>(`/calendar/${year}`);
@@ -130,6 +173,7 @@ export const getSettings = async (): Promise<Settings> => {
   return response.data;
 };
 
+/** Secrets: an empty string keeps the stored value. */
 export const updateSettings = async (
   settings: Partial<Settings>
 ): Promise<void> => {

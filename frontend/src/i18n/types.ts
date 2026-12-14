@@ -125,6 +125,14 @@ export interface Translations {
     openaiKeyPlaceholder: string;
     githubTokenHelp: string;
     openaiKeyHelp: string;
+    providerCompatible: string;
+    baseUrl: string;
+    baseUrlPlaceholder: string;
+    baseUrlHelp: string;
+    compatibleKey: string;
+    compatibleKeyHelp: string;
+    keySaved: string;
+    modelsAfterSave: string;
     aiModel: string;
     refreshModels: string;
     defaultYearConfig: string;

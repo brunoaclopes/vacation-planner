@@ -41,3 +41,7 @@ coverage/
 # Temp
 tmp/
 temp/
+
+# Compiled backend
+backend/server
+backend/cmd/server/server
