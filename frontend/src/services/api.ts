@@ -74,9 +74,24 @@ export const clearOptimizedVacations = async (year: number): Promise<void> => {
   await api.delete(`/calendar/${year}/optimized`);
 };
 
-export const getVacationSuggestions = async (year: number, language: string = 'en'): Promise<{ suggestion: string }> => {
-  const response = await api.get<{ suggestion: string }>(`/calendar/${year}/suggestions`, {
-    params: { language }
+export interface SuggestionResult {
+  suggestion: string | null;
+  cached?: boolean;
+  ai_configured?: boolean;
+}
+
+/**
+ * AI tips for the year's vacation days. With cachedOnly the server never calls the AI and
+ * returns null when it has no stored answer for the current calendar.
+ */
+export const getVacationSuggestions = async (
+  year: number,
+  language: string = 'en',
+  options: { cachedOnly?: boolean; signal?: AbortSignal } = {}
+): Promise<SuggestionResult> => {
+  const response = await api.get<SuggestionResult>(`/calendar/${year}/suggestions`, {
+    params: { language, ...(options.cachedOnly ? { cached: 1 } : {}) },
+    signal: options.signal,
   });
   return response.data;
 };

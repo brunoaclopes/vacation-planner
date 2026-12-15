@@ -48,6 +48,7 @@ export const en: Translations = {
     clearOptimized: 'Clear Optimized Days',
     aiAssistant: 'AI Assistant',
     gettingAiSuggestions: 'Getting AI suggestions...',
+    getAiSuggestions: 'Get AI tips for these vacation days',
     dayDetails: 'Day Details',
     clickToAdd: 'Click to add as vacation day',
     clickToRemove: 'Click to remove vacation',

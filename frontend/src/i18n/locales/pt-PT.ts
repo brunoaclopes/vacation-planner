@@ -48,6 +48,7 @@ export const ptPT: Translations = {
     clearOptimized: 'Limpar Dias Otimizados',
     aiAssistant: 'Assistente IA',
     gettingAiSuggestions: 'A obter sugestões da IA...',
+    getAiSuggestions: 'Pedir sugestões à IA para estes dias de férias',
     dayDetails: 'Detalhes do Dia',
     clickToAdd: 'Clique para adicionar como dia de férias',
     clickToRemove: 'Clique para remover férias',

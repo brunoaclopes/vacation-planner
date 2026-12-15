@@ -57,6 +57,7 @@ export interface Translations {
     clearOptimized: string;
     aiAssistant: string;
     gettingAiSuggestions: string;
+    getAiSuggestions: string;
     dayDetails: string;
     clickToAdd: string;
     clickToRemove: string;

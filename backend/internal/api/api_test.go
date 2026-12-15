@@ -160,3 +160,44 @@ func TestConfigValidation(t *testing.T) {
 		t.Errorf("absurd year accepted: %d", code)
 	}
 }
+
+func TestSuggestionsAreCached(t *testing.T) {
+	var calls int
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"id": "x", "object": "chat.completion",
+			"choices": []map[string]interface{}{{"index": 0, "message": map[string]string{"role": "assistant", "content": "Move 2027-02-03 to 2027-05-28."}}},
+		})
+	}))
+	defer fake.Close()
+
+	h := newTestServer(t, "")
+	path := "/api/calendar/2027/suggestions?language=en"
+
+	// No AI configured: the cached-only request is fine, it just has nothing.
+	if code, m, _ := do(t, h, "GET", path+"&cached=1", nil, ""); code != 200 || m["suggestion"] != nil {
+		t.Fatalf("cached-only without AI: %d %v", code, m)
+	}
+	do(t, h, "PUT", "/api/settings", map[string]string{"ai_provider": "openai_compatible", "ai_base_url": fake.URL + "/v1", "ai_model": "m"}, "")
+	do(t, h, "POST", "/api/vacations/2027", map[string]string{"date": "2027-02-03"}, "")
+
+	if _, m, _ := do(t, h, "GET", path+"&cached=1", nil, ""); m["suggestion"] != nil || calls != 0 {
+		t.Fatalf("cached-only must not call the AI: %v, %d calls", m, calls)
+	}
+	if code, m, _ := do(t, h, "GET", path, nil, ""); code != 200 || m["suggestion"] == nil || calls != 1 {
+		t.Fatalf("first request: %d %v, %d calls", code, m, calls)
+	}
+	do(t, h, "GET", path, nil, "")
+	if _, m, _ := do(t, h, "GET", path+"&cached=1", nil, ""); m["suggestion"] == nil || m["cached"] != true {
+		t.Errorf("want cached answer, got %v", m)
+	}
+	if calls != 1 {
+		t.Errorf("same calendar asked the AI %d times", calls)
+	}
+	// Changing the vacation days changes the question.
+	do(t, h, "POST", "/api/vacations/2027", map[string]string{"date": "2027-02-04"}, "")
+	if _, m, _ := do(t, h, "GET", path+"&cached=1", nil, ""); m["suggestion"] != nil {
+		t.Errorf("stale answer returned after a change: %v", m)
+	}
+}

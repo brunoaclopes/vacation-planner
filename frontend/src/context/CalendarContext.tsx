@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef, ReactNode } from 'react';
 import {
   CalendarResponse,
   YearConfig,
@@ -27,6 +27,11 @@ interface CalendarContextType {
   // AI Suggestions
   suggestion: string | null;
   suggestionLoading: boolean;
+  /** The AI is set up, so tips can be requested. */
+  suggestionsAvailable: boolean;
+  /** Shows stored tips for the current calendar without calling the AI. */
+  loadCachedSuggestion: () => Promise<void>;
+  /** Asks the AI (the server answers from its cache when it can). */
   fetchSuggestions: () => Promise<void>;
 }
 
@@ -55,16 +60,11 @@ export const CalendarProvider: React.FC<CalendarProviderProps> = ({ children }) 
   // AI Suggestions state
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [suggestionLoading, setSuggestionLoading] = useState(false);
-  const [suggestionCacheKey, setSuggestionCacheKey] = useState<string | null>(null);
+  const [suggestionsAvailable, setSuggestionsAvailable] = useState(false);
+  const suggestionAbort = useRef<AbortController | null>(null);
   
   // Get current language from i18n context
   const { language } = useI18n();
-
-  // Generate a cache key based on calendar state that affects suggestions
-  const getCalendarFingerprint = useCallback((cal: CalendarResponse | null, yr: number, lang: string): string => {
-    if (!cal) return '';
-    return `${yr}-${lang}-${cal.summary?.used_vacation_days ?? 0}-${cal.summary?.total_days_off ?? 0}-${cal.optimal_vacations?.length ?? 0}-${cal.config?.vacation_days ?? 0}`;
-  }, []);
 
   const loadCalendar = useCallback(async (targetYear: number) => {
     setLoading(true);
@@ -196,26 +196,44 @@ export const CalendarProvider: React.FC<CalendarProviderProps> = ({ children }) 
     }
   }, [year]);
 
-  // Fetch AI suggestions with caching
-  const fetchSuggestions = useCallback(async () => {
-    const currentFingerprint = getCalendarFingerprint(calendar, year, language);
-    
-    // Skip if we already have cached suggestions for this calendar state
-    if (suggestionCacheKey === currentFingerprint && suggestion !== null) {
-      return;
+  // A running AI request is cancelled when another one starts, the year changes or the
+  // page goes away, so the AI server (which may handle one request at a time) is freed.
+  const startSuggestionRequest = useCallback(() => {
+    suggestionAbort.current?.abort();
+    const controller = new AbortController();
+    suggestionAbort.current = controller;
+    return controller;
+  }, []);
+
+  useEffect(() => () => suggestionAbort.current?.abort(), [year]);
+
+  const loadCachedSuggestion = useCallback(async () => {
+    const controller = startSuggestionRequest();
+    setSuggestionLoading(false);
+    try {
+      const result = await api.getVacationSuggestions(year, language, { cachedOnly: true, signal: controller.signal });
+      setSuggestion(result.suggestion);
+      setSuggestionsAvailable(result.ai_configured !== false);
+    } catch {
+      if (!controller.signal.aborted) setSuggestion(null);
     }
-    
+  }, [year, language, startSuggestionRequest]);
+
+  const fetchSuggestions = useCallback(async () => {
+    const controller = startSuggestionRequest();
     setSuggestionLoading(true);
     try {
-      const result = await api.getVacationSuggestions(year, language);
+      const result = await api.getVacationSuggestions(year, language, { signal: controller.signal });
       setSuggestion(result.suggestion);
-      setSuggestionCacheKey(currentFingerprint);
-    } catch {
-      setSuggestion(null);
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setSuggestion(null);
+        setError(err instanceof Error ? err.message : 'Failed to get AI suggestions');
+      }
     } finally {
-      setSuggestionLoading(false);
+      if (suggestionAbort.current === controller) setSuggestionLoading(false);
     }
-  }, [year, language, calendar, suggestionCacheKey, suggestion, getCalendarFingerprint]);
+  }, [year, language, startSuggestionRequest]);
 
   return (
     <CalendarContext.Provider
@@ -238,6 +256,8 @@ export const CalendarProvider: React.FC<CalendarProviderProps> = ({ children }) 
         chatLoading,
         suggestion,
         suggestionLoading,
+        suggestionsAvailable,
+        loadCachedSuggestion,
         fetchSuggestions,
       }}
     >

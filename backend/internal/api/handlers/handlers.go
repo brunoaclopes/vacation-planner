@@ -25,13 +25,14 @@ import (
 const dateFmt = "2006-01-02"
 
 type Handler struct {
-	db *sql.DB
+	db      *sql.DB
+	aiCache *ai.Cache
 	// now is replaceable in tests.
 	now func() time.Time
 }
 
 func NewHandler(db *sql.DB) *Handler {
-	return &Handler{db: db, now: time.Now}
+	return &Handler{db: db, aiCache: ai.NewCache(db), now: time.Now}
 }
 
 // ---------- small helpers ----------
@@ -296,10 +297,17 @@ high days-off per vacation day, a sensible spread over the year, and the user's 
 Answer with only a JSON object: {"dates": ["YYYY-MM-DD", ...]} listing the vacation days.`,
 		p.Year, p.Budget, strings.Join(p.WorkWeek, ", "), from, strings.Join(p.Taken, ", "), hol.String(), notesInfo, cand.String())
 
-	text, err := cfg.Chat(ctx, []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleSystem, Content: "You are a vacation planning engine. You answer only with JSON."},
-		{Role: openai.ChatMessageRoleUser, Content: prompt},
-	}, true)
+	// Same calendar, budget and notes give the same plan: re-running is instant.
+	text, err := h.aiCache.Do(ctx, h.aiCache.Key(cfg, "smart", prompt), func(ctx context.Context) (string, error) {
+		text, err := cfg.Chat(ctx, []openai.ChatCompletionMessage{
+			{Role: openai.ChatMessageRoleSystem, Content: "You are a vacation planning engine. You answer only with JSON."},
+			{Role: openai.ChatMessageRoleUser, Content: prompt},
+		}, true)
+		if err == nil && ai.ExtractJSON(text) == "" {
+			err = fmt.Errorf("could not read the AI answer")
+		}
+		return text, err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -513,15 +521,22 @@ func (h *Handler) BulkUpdateVacations(c *gin.Context) {
 
 // ---------- AI suggestions ----------
 
-// GetVacationSuggestions uses AI to analyze manual vacation days and suggest improvements
+// GetVacationSuggestions uses AI to analyze manual vacation days and suggest improvements.
+// Answers are cached by their prompt. With ?cached=1 it never calls the AI: it returns the
+// cached answer or {"suggestion": null}, so the page can show tips without waiting.
 func (h *Handler) GetVacationSuggestions(c *gin.Context) {
 	year, ok := yearParam(c, "year")
 	if !ok {
 		return
 	}
 	language := c.Query("language")
+	cachedOnly := c.Query("cached") == "1"
 	cfg, err := ai.LoadConfig(h.db)
 	if err != nil {
+		if cachedOnly {
+			c.JSON(http.StatusOK, gin.H{"suggestion": nil, "ai_configured": false})
+			return
+		}
 		badRequest(c, err.Error())
 		return
 	}
@@ -540,7 +555,7 @@ func (h *Handler) GetVacationSuggestions(c *gin.Context) {
 		if language == "pt-PT" {
 			msg = "Ainda não definiu dias de férias manuais. Adicione alguns dias de férias primeiro, depois posso sugerir melhorias!"
 		}
-		c.JSON(http.StatusOK, gin.H{"suggestion": msg})
+		c.JSON(http.StatusOK, gin.H{"suggestion": msg, "cached": true})
 		return
 	}
 
@@ -576,6 +591,9 @@ func (h *Handler) GetVacationSuggestions(c *gin.Context) {
 		languageInstruction = "Respond in Portuguese (Portugal). Use European Portuguese, not Brazilian Portuguese."
 	}
 
+	// The date itself is left out of the cache key: what matters (which days are past,
+	// which breaks are still possible) is already in the prompt.
+	const todayMark = "{{TODAY}}"
 	prompt := fmt.Sprintf(`You are a vacation planning advisor. %s
 
 Today is %s. Only vacation days after today can be moved.
@@ -589,14 +607,29 @@ The most efficient breaks still possible (pre-computed, the numbers are correct;
 %s
 Task: if some of the user's movable days are isolated (not creating a long break), suggest moving them to one of the breaks above.
 Format: a one or two sentence assessment, then 2-3 suggestions like "Move <date> to <date> to get <X> days off (<start> to <end>)". Keep it short. Do not output JSON.`,
-		languageInstruction, today, strings.Join(config.WorkWeek, ", "), manual.String(), hol.String(), opp.String())
+		languageInstruction, todayMark, strings.Join(config.WorkWeek, ", "), manual.String(), hol.String(), opp.String())
 
-	text, err := cfg.Chat(c.Request.Context(), []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: prompt}}, false)
+	key := h.aiCache.Key(cfg, "suggestions", prompt)
+	if cachedOnly {
+		if text, ok := h.aiCache.Get(key); ok {
+			c.JSON(http.StatusOK, gin.H{"suggestion": text, "cached": true})
+		} else {
+			c.JSON(http.StatusOK, gin.H{"suggestion": nil, "cached": false})
+		}
+		return
+	}
+
+	text, err := h.aiCache.Do(c.Request.Context(), key, func(ctx context.Context) (string, error) {
+		return cfg.Chat(ctx, []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, Content: strings.Replace(prompt, todayMark, today, 1)}}, false)
+	})
 	if err != nil {
+		if c.Request.Context().Err() != nil {
+			return // the browser went away
+		}
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"suggestion": text})
+	c.JSON(http.StatusOK, gin.H{"suggestion": text, "cached": false})
 }
 
 // ---------- holidays ----------

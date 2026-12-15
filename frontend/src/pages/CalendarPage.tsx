@@ -53,6 +53,8 @@ const CalendarPage: React.FC = () => {
     removeVacationDay,
     suggestion,
     suggestionLoading,
+    suggestionsAvailable,
+    loadCachedSuggestion,
     fetchSuggestions,
   } = useCalendar();
 
@@ -68,15 +70,14 @@ const CalendarPage: React.FC = () => {
     loadCalendar(year);
   }, [year, loadCalendar]);
 
-  // Auto-fetch suggestions when calendar data changes (with caching in context)
+  // Show stored AI tips for the current calendar. This never calls the AI itself:
+  // new tips are only requested with the button.
   useEffect(() => {
-    if (calendar?.summary?.used_vacation_days !== undefined) {
-      const timer = setTimeout(() => {
-        fetchSuggestions();
-      }, 500); // Small debounce to avoid too many requests
+    if (calendar) {
+      const timer = setTimeout(() => { loadCachedSuggestion(); }, 300);
       return () => clearTimeout(timer);
     }
-  }, [calendar?.summary?.used_vacation_days, calendar?.summary?.total_days_off, fetchSuggestions]);
+  }, [calendar, loadCachedSuggestion]);
 
   const handleYearChange = (newYear: number) => {
     loadCalendar(newYear);
@@ -252,6 +253,16 @@ const CalendarPage: React.FC = () => {
                     }}
                   />
                 </Box>
+              ) : suggestionsAvailable && (calendar.manual_vacations?.length ?? 0) > 0 ? (
+                <Button
+                  size="small"
+                  variant="text"
+                  startIcon={<SuggestionIcon fontSize="small" />}
+                  onClick={() => fetchSuggestions()}
+                  sx={{ color: 'text.secondary', textTransform: 'none' }}
+                >
+                  {t.calendar.getAiSuggestions}
+                </Button>
               ) : null}
             </Box>
           </Grid>
