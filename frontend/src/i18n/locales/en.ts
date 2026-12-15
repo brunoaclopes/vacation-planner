@@ -111,7 +111,7 @@ export const en: Translations = {
     openaiKeyHelp: 'Get your API key from platform.openai.com',
     providerCompatible: 'OpenAI-compatible server (Ollama, LM Studio, vLLM, proxy...)',
     baseUrl: 'Server address',
-    baseUrlPlaceholder: 'http://192.168.1.160:30560/v1',
+    baseUrlPlaceholder: 'http://192.168.1.10:11434/v1',
     baseUrlHelp: 'The OpenAI-compatible base URL, usually ending in /v1',
     compatibleKey: 'API key (if the server needs one)',
     compatibleKeyHelp: 'Leave empty for servers without authentication',

@@ -111,7 +111,7 @@ export const ptPT: Translations = {
     openaiKeyHelp: 'Obtenha a sua chave API em platform.openai.com',
     providerCompatible: 'Servidor compatível com OpenAI (Ollama, LM Studio, vLLM, proxy...)',
     baseUrl: 'Endereço do servidor',
-    baseUrlPlaceholder: 'http://192.168.1.160:30560/v1',
+    baseUrlPlaceholder: 'http://192.168.1.10:11434/v1',
     baseUrlHelp: 'O URL base compatível com OpenAI, normalmente termina em /v1',
     compatibleKey: 'Chave API (se o servidor precisar)',
     compatibleKeyHelp: 'Deixe vazio para servidores sem autenticação',

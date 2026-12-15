@@ -93,7 +93,7 @@ export interface Settings {
   openai_api_key_set?: string;
   ai_provider: string;
   ai_model: string;
-  /** OpenAI-compatible server address, e.g. http://192.168.1.160:30560/v1 */
+  /** OpenAI-compatible server address, e.g. http://192.168.1.10:11434/v1 */
   ai_base_url: string;
   default_work_week: string;
   default_vacation_days: string;

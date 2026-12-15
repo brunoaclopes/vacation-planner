@@ -49,7 +49,7 @@ func do(t *testing.T, h http.Handler, method, path string, body interface{}, tok
 func TestSecretsAreNeverReturned(t *testing.T) {
 	h := newTestServer(t, "")
 	code, _, _ := do(t, h, "PUT", "/api/settings", map[string]string{
-		"openai_api_key": "sk-secret", "ai_provider": "openai_compatible", "ai_base_url": "http://192.168.1.160:30560/v1/", "ai_model": "claude-sonnet",
+		"openai_api_key": "sk-secret", "ai_provider": "openai_compatible", "ai_base_url": "http://192.168.1.10:11434/v1/", "ai_model": "some-model",
 	}, "")
 	if code != 200 {
 		t.Fatalf("save failed: %d", code)
@@ -58,7 +58,7 @@ func TestSecretsAreNeverReturned(t *testing.T) {
 	if bytes.Contains(raw, []byte("sk-secret")) {
 		t.Fatal("API key leaked in GET /api/settings")
 	}
-	if s["openai_api_key_set"] != "true" || s["ai_base_url"] != "http://192.168.1.160:30560/v1" {
+	if s["openai_api_key_set"] != "true" || s["ai_base_url"] != "http://192.168.1.10:11434/v1" {
 		t.Errorf("unexpected settings %v", s)
 	}
 	// Saving the page again with an empty key keeps it.
