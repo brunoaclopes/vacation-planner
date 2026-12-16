@@ -161,6 +161,70 @@ func TestConfigValidation(t *testing.T) {
 	}
 }
 
+func TestCompanyCalendar(t *testing.T) {
+	ics := "BEGIN:VCALENDAR\r\nX-WR-CALNAME:Company\r\n" +
+		"BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20270101\r\nDTEND;VALUE=DATE:20270102\r\nSUMMARY:New Year\r\nEND:VEVENT\r\n" +
+		"BEGIN:VEVENT\r\nDTSTART;VALUE=DATE:20270217\r\nDTEND;VALUE=DATE:20270218\r\nSUMMARY:Carnival\r\nEND:VEVENT\r\n" +
+		"END:VCALENDAR\r\n"
+	var hits int
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		if r.URL.Path != "/cal.ics" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/calendar")
+		w.Write([]byte(ics))
+	}))
+	defer fake.Close()
+	t.Cleanup(func() { holidays.SetCompanyCalendar("", "") })
+
+	h := newTestServer(t, "")
+	code, m, _ := do(t, h, "POST", "/api/holidays/company/preview", map[string]string{"url": fake.URL + "/cal.ics"}, "")
+	if code != 200 || m["name"] != "Company" || m["total"].(float64) != 2 {
+		t.Fatalf("preview: %d %v", code, m)
+	}
+	if code, _, _ := do(t, h, "POST", "/api/holidays/company/preview", map[string]string{"url": fake.URL + "/missing.ics"}, ""); code != 502 {
+		t.Errorf("missing calendar preview: %d", code)
+	}
+	if code, _, _ := do(t, h, "PUT", "/api/settings", map[string]string{"company_calendar_url": "nonsense"}, ""); code != 400 {
+		t.Errorf("bad calendar accepted: %d", code)
+	}
+	if code, _, _ := do(t, h, "PUT", "/api/settings", map[string]string{"company_calendar_mode": "merge"}, ""); code != 400 {
+		t.Errorf("bad mode accepted: %d", code)
+	}
+
+	do(t, h, "PUT", "/api/settings", map[string]string{"company_calendar_url": fake.URL + "/cal.ics", "company_calendar_mode": "replace"}, "")
+	_, cal, _ := do(t, h, "GET", "/api/calendar/2027", nil, "")
+	if hols := cal["holidays"].([]interface{}); len(hols) != 2 {
+		t.Fatalf("replace: want the 2 company holidays, got %v", hols)
+	}
+	// Carnival is now a day off, and Liberty Day is a normal working day.
+	if code, _, _ := do(t, h, "POST", "/api/vacations/2027", map[string]string{"date": "2027-02-17"}, ""); code != 400 {
+		t.Errorf("company holiday accepted as vacation: %d", code)
+	}
+	if code, _, _ := do(t, h, "POST", "/api/vacations/2027", map[string]string{"date": "2027-04-26"}, ""); code != 200 {
+		t.Errorf("working day rejected: %d", code)
+	}
+	_, st, _ := do(t, h, "GET", "/api/holidays/2027/status", nil, "")
+	if st["company_loaded"] != true || st["company_holidays"].(float64) != 2 {
+		t.Errorf("status %v", st)
+	}
+
+	do(t, h, "PUT", "/api/settings", map[string]string{"company_calendar_mode": "add"}, "")
+	_, cal, _ = do(t, h, "GET", "/api/calendar/2027", nil, "")
+	if hols := cal["holidays"].([]interface{}); len(hols) != 14 {
+		t.Errorf("add: want 13 national + Carnival, got %d", len(hols))
+	}
+
+	// Turning it off restores the standard holidays.
+	do(t, h, "PUT", "/api/settings", map[string]string{"company_calendar_url": ""}, "")
+	_, cal, _ = do(t, h, "GET", "/api/calendar/2027", nil, "")
+	if hols := cal["holidays"].([]interface{}); len(hols) != 13 {
+		t.Errorf("disabled: want 13, got %d", len(hols))
+	}
+}
+
 func TestSuggestionsAreCached(t *testing.T) {
 	var calls int
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

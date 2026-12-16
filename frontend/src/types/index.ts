@@ -101,6 +101,10 @@ export interface Settings {
   work_city: string;
   calendarific_api_key: string;
   calendarific_api_key_set?: string;
+  /** Company holiday calendar: Google Calendar link/ID or iCal URL. Empty = not used. */
+  company_calendar_url?: string;
+  /** "replace": the company calendar is the full list; "add": added to the standard holidays. */
+  company_calendar_mode?: string;
 }
 
 export interface OptimizationStrategy {

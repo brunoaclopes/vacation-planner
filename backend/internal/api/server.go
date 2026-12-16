@@ -103,6 +103,7 @@ func (s *Server) setupRoutes(token string) {
 		api.GET("/holidays/:year/status", h.GetHolidayStatus)
 		api.GET("/holidays/status", h.GetAllHolidayStatuses)
 		api.POST("/holidays/:year/refresh", h.RefreshHolidays)
+		api.POST("/holidays/company/preview", h.PreviewCompanyCalendar)
 		api.GET("/cities", h.GetAvailableCities)
 
 		// Year config endpoints

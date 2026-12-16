@@ -149,7 +149,26 @@ export interface HolidayStatus {
   is_retrying: boolean;
   next_retry?: string;
   has_errors: boolean;
+  company_configured?: boolean;
+  company_mode?: string;
+  company_name?: string;
+  company_loaded?: boolean;
+  company_holidays?: number;
+  company_error?: string;
 }
+
+export interface CompanyCalendarPreview {
+  name: string;
+  total: number;
+  per_year: Record<string, number>;
+  holidays: Holiday[];
+}
+
+/** Downloads a company calendar without saving it, to check what it contains. */
+export const previewCompanyCalendar = async (url: string): Promise<CompanyCalendarPreview> => {
+  const response = await api.post<CompanyCalendarPreview>('/holidays/company/preview', { url });
+  return response.data;
+};
 
 export const getHolidayStatus = async (year: number): Promise<HolidayStatus> => {
   const response = await api.get<HolidayStatus>(`/holidays/${year}/status`);

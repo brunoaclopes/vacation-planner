@@ -27,6 +27,13 @@ func main() {
 		holidays.SetCalendarificAPIKey(calendarificKey)
 		log.Println("Calendarific API key loaded from settings")
 	}
+	var companyURL, companyMode string
+	db.QueryRow(`SELECT value FROM settings WHERE key = 'company_calendar_url'`).Scan(&companyURL)
+	db.QueryRow(`SELECT value FROM settings WHERE key = 'company_calendar_mode'`).Scan(&companyMode)
+	holidays.SetCompanyCalendar(companyURL, companyMode)
+	if companyURL != "" {
+		log.Printf("Company holiday calendar configured (mode %s)", companyMode)
+	}
 
 	port := os.Getenv("PORT")
 	if port == "" {

@@ -152,6 +152,18 @@ export interface Translations {
     calendarificKey: string;
     calendarificKeyPlaceholder: string;
     calendarificKeyHelp: string;
+    companyCalendar: string;
+    companyCalendarDesc: string;
+    companyCalendarUrl: string;
+    companyCalendarUrlPlaceholder: string;
+    companyCalendarUrlHelp: string;
+    companyCalendarMode: string;
+    companyCalendarModeReplace: string;
+    companyCalendarModeAdd: string;
+    companyCalendarTest: string;
+    companyCalendarFound: string;
+    companyCalendarNone: string;
+    companyCalendarPrivateHint: string;
     howToUse: string;
     howToUseStep1: string;
     howToUseStep1Desc: string;

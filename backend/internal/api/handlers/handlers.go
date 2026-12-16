@@ -859,6 +859,8 @@ var allowedSettings = map[string]bool{
 	"default_optimization_strategy": true,
 	"work_city":                     true,
 	"calendarific_api_key":          true,
+	"company_calendar_url":          true,
+	"company_calendar_mode":         true,
 }
 
 var secretSettings = map[string]bool{
@@ -879,6 +881,13 @@ func validateSetting(key, value string) error {
 		u, err := url.Parse(value)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return fmt.Errorf("the AI server address must be an http(s) URL, e.g. http://192.168.1.10:11434/v1")
+		}
+	case "company_calendar_url":
+		_, err := holidays.CompanyCalendarURLs(value)
+		return err
+	case "company_calendar_mode":
+		if value != holidays.CompanyModeReplace && value != holidays.CompanyModeAdd {
+			return fmt.Errorf("company calendar mode must be %q or %q", holidays.CompanyModeReplace, holidays.CompanyModeAdd)
 		}
 	case "default_vacation_days":
 		n, err := strconv.Atoi(value)
@@ -990,11 +999,48 @@ func (h *Handler) storeSettings(input map[string]*string) error {
 		return err
 	}
 	for _, ch := range changes {
-		if ch.key == "calendarific_api_key" {
+		switch ch.key {
+		case "calendarific_api_key":
 			holidays.SetCalendarificAPIKey(ch.value)
+		case "company_calendar_url", "company_calendar_mode":
+			holidays.SetCompanyCalendar(h.setting("company_calendar_url"), h.setting("company_calendar_mode"))
 		}
 	}
 	return nil
+}
+
+// PreviewCompanyCalendar downloads a company calendar without saving it and reports what it
+// contains, so the settings page can check a link before it is used.
+func (h *Handler) PreviewCompanyCalendar(c *gin.Context) {
+	var input struct {
+		URL string `json:"url" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		badRequest(c, err.Error())
+		return
+	}
+	if _, err := holidays.CompanyCalendarURLs(input.URL); err != nil {
+		badRequest(c, err.Error())
+		return
+	}
+	name, list, err := holidays.CompanyPreview(input.URL)
+	if err != nil {
+		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		return
+	}
+	perYear := map[string]int{}
+	for _, hol := range list {
+		perYear[hol.Date[:4]]++
+	}
+	// The holidays of this year and the next, to show in the page.
+	y := h.now().Year()
+	sample := []holidays.PortugueseHoliday{}
+	for _, hol := range list {
+		if hol.Date >= fmt.Sprintf("%d-01-01", y) && hol.Date < fmt.Sprintf("%d-01-01", y+2) {
+			sample = append(sample, hol)
+		}
+	}
+	c.JSON(http.StatusOK, gin.H{"name": name, "total": len(list), "per_year": perYear, "holidays": sample})
 }
 
 // GetSetting returns a single setting

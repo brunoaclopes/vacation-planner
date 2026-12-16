@@ -30,11 +30,12 @@ import {
   LocationCity as LocationCityIcon,
   MenuBook as MenuBookIcon,
   Language as LanguageIcon,
+  Business as BusinessIcon,
 } from '@mui/icons-material';
 import * as api from '../services/api';
 import { Settings, WORK_WEEK_PRESETS } from '../types';
 import type { AIModel } from '../services/api';
-import { useTranslations, useI18n, Language } from '../i18n';
+import { useTranslations, useI18n, Language, interpolate } from '../i18n';
 
 const SettingsPage: React.FC = () => {
   const t = useTranslations();
@@ -49,7 +50,11 @@ const SettingsPage: React.FC = () => {
     default_optimization_strategy: 'balanced',
     work_city: '',
     calendarific_api_key: '',
+    company_calendar_url: '',
+    company_calendar_mode: 'replace',
   });
+  const [companyCheck, setCompanyCheck] = useState<{ ok: boolean; text: string } | null>(null);
+  const [checkingCompany, setCheckingCompany] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
   const [showCalendarificKey, setShowCalendarificKey] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -119,6 +124,29 @@ const SettingsPage: React.FC = () => {
 
   const handleChange = (key: keyof Settings, value: string) => {
     setSettings(prev => ({ ...prev, [key]: value }));
+  };
+
+  const checkCompanyCalendar = async () => {
+    const url = (settings.company_calendar_url || '').trim();
+    if (!url) return;
+    setCheckingCompany(true);
+    setCompanyCheck(null);
+    try {
+      const preview = await api.previewCompanyCalendar(url);
+      if (preview.total === 0) {
+        setCompanyCheck({ ok: false, text: t.settings.companyCalendarNone });
+      } else {
+        const perYear = Object.entries(preview.per_year)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([year, n]) => `${year}: ${n}`)
+          .join(', ');
+        setCompanyCheck({ ok: true, text: interpolate(t.settings.companyCalendarFound, [preview.name || url, preview.total, perYear]) });
+      }
+    } catch (err) {
+      setCompanyCheck({ ok: false, text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setCheckingCompany(false);
+    }
   };
 
   if (loading) {
@@ -480,6 +508,74 @@ const SettingsPage: React.FC = () => {
                   '& .MuiOutlinedInput-root': { borderRadius: 2 },
                 }}
               />
+            </Box>
+          </Paper>
+        </Grid>
+
+        {/* Company holiday calendar */}
+        <Grid item xs={12}>
+          <Paper
+            elevation={0}
+            sx={{
+              p: 3,
+              border: '1px solid',
+              borderColor: 'grey.200',
+              borderRadius: 3,
+            }}
+          >
+            <Typography
+              variant="h6"
+              gutterBottom
+              sx={{ fontWeight: 600, color: 'text.primary', display: 'flex', alignItems: 'center', gap: 1 }}
+            >
+              <BusinessIcon fontSize="small" /> {t.settings.companyCalendar}
+            </Typography>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+              {t.settings.companyCalendarDesc}
+            </Typography>
+
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+              <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start', flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label={t.settings.companyCalendarUrl}
+                  value={settings.company_calendar_url || ''}
+                  onChange={(e) => { handleChange('company_calendar_url', e.target.value); setCompanyCheck(null); }}
+                  placeholder={t.settings.companyCalendarUrlPlaceholder}
+                  helperText={t.settings.companyCalendarUrlHelp}
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: 2 } }}
+                />
+                <Button
+                  variant="outlined"
+                  onClick={checkCompanyCalendar}
+                  disabled={checkingCompany || !(settings.company_calendar_url || '').trim()}
+                  startIcon={checkingCompany ? <CircularProgress size={16} /> : <CalendarMonthIcon />}
+                  sx={{ whiteSpace: 'nowrap', flexShrink: 0, height: 40 }}
+                >
+                  {t.settings.companyCalendarTest}
+                </Button>
+              </Box>
+
+              {companyCheck && (
+                <Alert severity={companyCheck.ok ? 'success' : 'warning'} sx={{ borderRadius: 2 }}>
+                  {companyCheck.text}
+                  {!companyCheck.ok && <Box sx={{ mt: 0.5 }}>{t.settings.companyCalendarPrivateHint}</Box>}
+                </Alert>
+              )}
+
+              <FormControl fullWidth size="small" disabled={!(settings.company_calendar_url || '').trim()}>
+                <InputLabel>{t.settings.companyCalendarMode}</InputLabel>
+                <Select
+                  value={settings.company_calendar_mode || 'replace'}
+                  label={t.settings.companyCalendarMode}
+                  onChange={(e) => handleChange('company_calendar_mode', e.target.value)}
+                  sx={{ borderRadius: 2 }}
+                >
+                  <MenuItem value="replace">{t.settings.companyCalendarModeReplace}</MenuItem>
+                  <MenuItem value="add">{t.settings.companyCalendarModeAdd}</MenuItem>
+                </Select>
+              </FormControl>
             </Box>
           </Paper>
         </Grid>

@@ -90,6 +90,13 @@ func createTables(db *sql.DB) error {
 		UNIQUE(year, date, type, location)
 	);
 
+	-- Last downloaded company calendar (raw iCal), so it survives restarts and outages
+	CREATE TABLE IF NOT EXISTS company_calendar (
+		source TEXT PRIMARY KEY,
+		body TEXT NOT NULL,
+		fetched_at INTEGER NOT NULL
+	);
+
 	-- Chat history for AI interactions
 	CREATE TABLE IF NOT EXISTS chat_history (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -111,7 +118,9 @@ func createTables(db *sql.DB) error {
 		('default_optimization_strategy', 'balanced'),
 		('work_city', ''),
 		('calendarific_api_key', ''),
-		('ai_base_url', '');
+		('ai_base_url', ''),
+		('company_calendar_url', ''),
+		('company_calendar_mode', 'replace');
 	`
 
 	_, err := db.Exec(schema)

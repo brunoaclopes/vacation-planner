@@ -21,7 +21,7 @@ import (
 type PortugueseHoliday struct {
 	Date     string `json:"date"`
 	Name     string `json:"name"`
-	Type     string `json:"type"`     // "national" or "municipal"
+	Type     string `json:"type"`     // "national", "municipal" or "company"
 	Location string `json:"location"` // City/location for municipal holidays
 }
 
@@ -38,6 +38,14 @@ type Status struct {
 	MaxRetries int  `json:"max_retries"`
 	IsRetrying bool `json:"is_retrying"`
 	HasErrors  bool `json:"has_errors"`
+
+	// Company calendar (only when one is configured).
+	CompanyConfigured bool   `json:"company_configured"`
+	CompanyMode       string `json:"company_mode,omitempty"`
+	CompanyName       string `json:"company_name,omitempty"`
+	CompanyLoaded     bool   `json:"company_loaded"`   // it has holidays for this year and they are used
+	CompanyHolidays   int    `json:"company_holidays"` // how many, for this year
+	CompanyError      string `json:"company_error,omitempty"`
 }
 
 // CalendarificResponse represents the response from Calendarific API
@@ -140,19 +148,32 @@ func GetPortugueseHolidays(year int) []PortugueseHoliday {
 // GetPortugueseHolidaysWithCity returns national holidays plus the municipal ones of city.
 // It never blocks on the network for national holidays; municipal holidays come from the
 // memory cache, then the database, then Calendarific.
+// When a company calendar is configured and has holidays for the year, it replaces this list
+// (mode "replace") or is added to it (mode "add").
 func GetPortugueseHolidaysWithCity(year int, city string) []PortugueseHoliday {
-	list := NationalHolidays(year)
-	if strings.TrimSpace(city) == "" {
-		return list
+	company, replace, add := companyForYear(year)
+	if replace {
+		return company
 	}
+	list := NationalHolidays(year)
 	seen := map[string]bool{}
 	for _, h := range list {
 		seen[h.Date] = true
 	}
-	for _, mh := range municipalHolidays(year) {
-		if containsCity(mh.Location, city) && !seen[mh.Date] {
-			seen[mh.Date] = true
-			list = append(list, mh)
+	if strings.TrimSpace(city) != "" {
+		for _, mh := range municipalHolidays(year) {
+			if containsCity(mh.Location, city) && !seen[mh.Date] {
+				seen[mh.Date] = true
+				list = append(list, mh)
+			}
+		}
+	}
+	if add {
+		for _, ch := range company {
+			if !seen[ch.Date] {
+				seen[ch.Date] = true
+				list = append(list, ch)
+			}
 		}
 	}
 	sortHolidays(list)
@@ -162,6 +183,26 @@ func GetPortugueseHolidaysWithCity(year int, city string) []PortugueseHoliday {
 // GetStatus reports whether municipal holidays for the city could be loaded.
 func GetStatus(year int, city string) Status {
 	st := Status{Year: year, NationalLoaded: true, MunicipalLoaded: true, LastUpdated: time.Now()}
+
+	if configured, mode, e := companyState(); configured {
+		st.CompanyConfigured, st.CompanyMode = true, mode
+		company, replace, add := companyForYear(year)
+		st.CompanyLoaded, st.CompanyHolidays = replace || add, len(company)
+		if e != nil {
+			st.CompanyName = e.name
+			st.CompanyError = e.err
+		}
+		if !st.CompanyLoaded && st.CompanyError == "" {
+			st.CompanyError = fmt.Sprintf("the company calendar has no holidays for %d; using the standard holidays", year)
+		}
+		if st.CompanyError != "" {
+			st.HasErrors = true
+		}
+		if replace {
+			return st // national and municipal holidays are not used
+		}
+	}
+
 	if strings.TrimSpace(city) == "" {
 		return st
 	}
@@ -179,12 +220,14 @@ func GetStatus(year int, city string) Status {
 	return st
 }
 
-// Refresh drops cached municipal holidays for year and fetches them again.
+// Refresh drops cached municipal holidays for year and fetches them again, and downloads the
+// company calendar again.
 func Refresh(year int) {
 	mu.Lock()
 	delete(municipalCache, year)
 	mu.Unlock()
 	municipalHolidays(year)
+	RefreshCompanyCalendar()
 }
 
 func municipalHolidays(year int) []PortugueseHoliday {
@@ -332,10 +375,11 @@ func GetAvailableCities() []string {
 	return cities
 }
 
-// ClearCache clears the municipal holiday cache.
+// ClearCache clears the municipal and company holiday caches.
 func ClearCache() {
 	mu.Lock()
 	municipalCache = map[int]*municipalEntry{}
+	companyCache = nil
 	mu.Unlock()
 }
 

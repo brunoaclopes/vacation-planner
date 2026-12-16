@@ -101,6 +101,9 @@ const HolidayNotification: React.FC<HolidayNotificationProps> = ({ year, onRefre
     if (status.municipal_error) {
       errors.push(`Municipal holidays: ${status.municipal_error}`);
     }
+    if (status.company_error) {
+      errors.push(`Company calendar: ${status.company_error}`);
+    }
     return errors;
   };
 
