@@ -49,8 +49,25 @@ interface CalendarProviderProps {
   children: ReactNode;
 }
 
+const YEAR_KEY = 'calendarYear';
+
+// The year the user had open last time, so a reload or a new visit returns to it.
+const storedYear = (): number => {
+  const current = new Date().getFullYear();
+  try {
+    const y = Number(localStorage.getItem(YEAR_KEY));
+    // Same range as the year selector on the calendar page.
+    if (Number.isInteger(y) && y >= 2025 && y <= current + 5) return y;
+  } catch { /* storage unavailable */ }
+  return current;
+};
+
 export const CalendarProvider: React.FC<CalendarProviderProps> = ({ children }) => {
-  const [year, setYear] = useState<number>(new Date().getFullYear());
+  const [year, setYear] = useState<number>(storedYear);
+
+  useEffect(() => {
+    try { localStorage.setItem(YEAR_KEY, String(year)); } catch { /* storage unavailable */ }
+  }, [year]);
   const [calendar, setCalendar] = useState<CalendarResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
